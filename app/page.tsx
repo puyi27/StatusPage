@@ -199,7 +199,7 @@ export default function Home() {
             <div className="flex flex-col items-end">
               <span className="text-[9px] font-bold text-gray-500 uppercase tracking-widest mb-1 text-right">Cluster Status</span>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-mono text-emerald-400 font-bold">ALL NODES OPERATIONAL</span>
+                <span className="text-xs font-mono text-emerald-400 font-bold">ALL NODES </span>
                 <div className="relative flex h-2 w-2">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
@@ -277,7 +277,6 @@ export default function Home() {
               <input type="text" placeholder="Filter nodes by identifier..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full bg-white/[0.03] border border-white/10 p-5 pl-14 rounded-3xl text-sm outline-none focus:border-indigo-500 transition-all shadow-2xl" />
             </div>
-
             <div className="space-y-6">
               <AnimatePresence mode="popLayout">
                 {filteredServices.map((service) => (
