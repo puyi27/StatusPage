@@ -192,7 +192,7 @@ export default function Home() {
               </div>
               <span className="text-[10px] font-bold tracking-[0.2em] text-indigo-400 uppercase">Enterprise Ops</span>
             </div>
-            <h1 className="text-5xl font-black tracking-tighter text-white">Nerve <span className="text-white/40 italic font-light">Center</span></h1>
+            <h1 className="text-5xl font-black tracking-tighter text-white">FAE <span className="text-white/40 italic font-light">TECHNOLOGY</span></h1>
           </div>
 
           <div className="flex items-center gap-4 bg-white/[0.03] backdrop-blur-md border border-white/10 px-6 py-3 rounded-2xl shadow-2xl">
@@ -220,7 +220,7 @@ export default function Home() {
           <aside className="lg:col-span-4 space-y-6">
             <div className="bg-white/[0.02] backdrop-blur-xl border border-white/10 rounded-[2rem] p-8 shadow-2xl">
               <h3 className="text-lg font-bold mb-8 flex items-center gap-3">
-                <Plus size={20} className="text-indigo-400" /> Registrar Nodo
+                <Plus size={20} className="text-indigo-400" /> Add Nodo
               </h3>
               <form onSubmit={handleSubmit} className="space-y-6">
                 <div className="space-y-2">
