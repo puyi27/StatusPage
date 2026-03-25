@@ -656,7 +656,7 @@ const NodeCard = memo(({ node, isLightMode, onDelete, onLogClick, onMetricsClick
   return JSON.stringify(prevProps.node) === JSON.stringify(nextProps.node) && prevProps.isLightMode === nextProps.isLightMode;
 });
 
-NodeCard.displayName = 'NodeCard';
+  NodeCard.displayName = 'NodeCard';
 
 function MetricsModal({ node, isLightMode, onClose, onLogClick }: { node: Service, isLightMode: boolean, onClose: () => void, onLogClick: (log: Log, serviceName: string) => void }) {
   const [logSearchQuery, setLogSearchQuery] = useState('');
