@@ -12,7 +12,6 @@ import {
   AlertCircle,
   CheckCircle2,
   XCircle,
-  Zap,
   X,
   Cpu,
   ShieldAlert,
@@ -39,6 +38,7 @@ interface Service {
   url: string;
   isUp: boolean;
   logs: Log[];
+  headers: string;
 }
 
 export default function DashboardHome() {
@@ -69,24 +69,49 @@ export default function DashboardHome() {
   }, []);
 
   const triggerAutoPing = useCallback(async (node: Service) => {
-    const isSuccess = Math.random() > 0.15;
-    const statusCode = isSuccess ? 200 : (Math.random() > 0.5 ? 503 : 504);
-    const latency_ms = Math.floor(Math.random() * 80) + 10;
-    
+    let isSuccess = false;
+    let statusCode = 500;
     let errorMessage = null;
     let responseBody = null;
+    let latency_ms = 0;
 
-    if (isSuccess) {
-      responseBody = { status: "ok", uptime: "99.9%" };
-      toast.success(`Auto-ping: ${node.name} OK`, {
-        id: `auto-ping-success-${node.id}`,
-        style: { background: '#0a0a0c', color: '#10b981', border: '1px solid rgba(16,185,129,0.3)' },
-        duration: 2000,
+    try {
+      const res = await fetch('/api/ping', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: node.url,
+          headers: node.headers || {} // Enviamos las cabeceras si el nodo las tiene
+        })
       });
-    } else {
-      errorMessage = statusCode === 503 ? "CRITICAL: Node firmware unresponsive" : "CRITICAL: Connection timeout";
-      
-      toast.error(`Offline: ${node.name} (${statusCode})`, {
+
+      const pingResult = await res.json();
+
+      statusCode = pingResult.statusCode;
+      isSuccess = pingResult.isUp;
+      latency_ms = pingResult.latency_ms;
+      responseBody = pingResult.data;
+
+      if (isSuccess) {
+        toast.success(`Active: ${node.name} (${statusCode})`, {
+          id: `auto-ping-success-${node.id}`,
+          style: { background: '#0a0a0c', color: '#10b981', border: '1px solid rgba(16,185,129,0.3)' },
+          duration: 2000,
+        });
+      } else {
+        errorMessage = pingResult.errorMessage || `HTTP Error: ${statusCode} ${pingResult.statusText || ''}`;
+        toast.error(`Failing: ${node.name} (${statusCode})`, {
+          id: `auto-ping-error-${node.id}`,
+          style: { background: '#0a0a0c', color: '#f43f5e', border: '1px solid rgba(244,63,94,0.3)' },
+          duration: 5000,
+        });
+      }
+    } catch (error: any) {
+      isSuccess = false;
+      statusCode = 500;
+      errorMessage = "Internal Proxy Error";
+
+      toast.error(`Proxy Error: ${node.name}`, {
         id: `auto-ping-error-${node.id}`,
         style: { background: '#0a0a0c', color: '#f43f5e', border: '1px solid rgba(244,63,94,0.3)' },
         duration: 5000,
@@ -99,13 +124,13 @@ export default function DashboardHome() {
       statusCode: statusCode,
       errorMessage: errorMessage,
       requestData: {
-        action: "system_health_ping",
-        trigger: "watchdog_timer",
+        action: "real_health_ping",
+        trigger: "proxy_watchdog",
         target_url: node.url,
         timestamp: new Date().toISOString()
       },
       responseData: isSuccess ? {
-        status: "AUTO_ACK",
+        status: "ACK",
         latency_ms,
         payload: responseBody
       } : null
@@ -118,8 +143,8 @@ export default function DashboardHome() {
     });
   }, []);
 
-  useEffect(() => { 
-    fetchNodeData(); 
+  useEffect(() => {
+    fetchNodeData();
   }, [fetchNodeData]);
 
   useEffect(() => {
@@ -129,7 +154,7 @@ export default function DashboardHome() {
   }, [monitoredNodes, simulatorTargetNodeId]);
 
   useEffect(() => {
-    const POLL_INTERVAL_MS = 600000;
+    const POLL_INTERVAL_MS = 100000;
     let isPolling = false;
 
     const watchdogTimer = setInterval(async () => {
@@ -138,7 +163,7 @@ export default function DashboardHome() {
       try {
         const response = await fetch('/api/services', { cache: 'no-store' });
         const data = await response.json();
-        
+
         if (Array.isArray(data) && data.length > 0) {
           const pingPromises = data.map(node => triggerAutoPing(node));
           await Promise.all(pingPromises);
@@ -165,10 +190,10 @@ export default function DashboardHome() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: newNodeName, url: newNodeUrl }),
       });
-      
+
       if (response.ok) {
         await fetchNodeData();
-        setNewNodeName(''); 
+        setNewNodeName('');
         setNewNodeUrl('');
         setIsAddNodeModalOpen(false);
         toast.success('Node deployed successfully', { id: loadingToast, style: { background: '#0a0a0c', color: '#fff', border: '1px solid rgba(16,185,129,0.3)' } });
@@ -180,62 +205,29 @@ export default function DashboardHome() {
     }
   };
 
-  const handleSimulateNodePing = async (pingType: 'success' | 'error') => {
+  const handleForceCheck = async () => {
     if (!simulatorTargetNodeId) return;
-    const isSuccessfulPing = pingType === 'success';
-    
-    const loadingToast = toast.loading('Executing manual checkcall...', {
+
+    const loadingToast = toast.loading('Executing manual health check...', {
       style: { background: '#0a0a0c', color: '#fff', border: '1px solid rgba(255,255,255,0.1)' }
     });
 
     try {
-      const sendPing = async (serviceId: number) => {
-        const telemetryPayload = {
-          serviceId,
-          isUp: isSuccessfulPing,
-          statusCode: isSuccessfulPing ? 200 : 503,
-          errorMessage: isSuccessfulPing ? null : "CRITICAL ALERT: Node firmware unresponsive. Telemetry sync failed.",
-          requestData: {
-            action: "telemetry_sync_v2",
-            deviceId: `HW-BOARD-${Math.floor(Math.random() * 9000) + 1000}`,
-            sensors: ["temperature", "voltage_core", "fan_rpm"],
-            metrics: {
-              cpu_load_percent: Math.floor(Math.random() * 60) + 20,
-              ram_usage_mb: (Math.random() * 4 + 2).toFixed(2),
-            },
-            timestamp: new Date().toISOString()
-          },
-          responseData: isSuccessfulPing ? {
-            status: "ACKNOWLEDGED",
-            firmware_version: "v3.1.4-stable",
-            sync_id: `TX-${Math.floor(Math.random() * 900000) + 100000}`,
-            latency_ms: Math.floor(Math.random() * 45) + 5
-          } : null
-        };
-
-        return fetch('/api/logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(telemetryPayload)
-        });
-      };
-
       if (simulatorTargetNodeId === 'ALL') {
-        const pingPromises = monitoredNodes.map(node => sendPing(node.id));
+        const pingPromises = monitoredNodes.map(node => triggerAutoPing(node));
         await Promise.all(pingPromises);
       } else {
-        await sendPing(parseInt(simulatorTargetNodeId));
+        const targetNode = monitoredNodes.find(n => n.id === parseInt(simulatorTargetNodeId));
+        if (targetNode) {
+          await triggerAutoPing(targetNode);
+        }
       }
-      
+
       await fetchNodeData();
-      
-      if (isSuccessfulPing) {
-        toast.success('Checkcall: Returned OK (200)', { id: loadingToast, style: { background: '#0a0a0c', color: '#10b981', border: '1px solid rgba(16,185,129,0.3)' } });
-      } else {
-        toast.error('Checkcall: Returned error (503)', { id: loadingToast, style: { background: '#0a0a0c', color: '#f43f5e', border: '1px solid rgba(244,63,94,0.3)' } });
-      }
+      toast.dismiss(loadingToast);
+
     } catch (error) {
-      toast.error('Fatal error executing checkcall', { id: loadingToast, style: { background: '#0a0a0c', color: '#fff', border: '1px solid rgba(244,63,94,0.3)' } });
+      toast.error('Failed to execute health check', { id: loadingToast, style: { background: '#0a0a0c', color: '#fff', border: '1px solid rgba(244,63,94,0.3)' } });
     }
   };
 
@@ -290,7 +282,7 @@ export default function DashboardHome() {
   return (
     <div className={`min-h-screen ${isLightMode ? 'bg-zinc-50 text-zinc-900' : 'bg-[#050505] text-zinc-300'} selection:bg-cyan-500/30 selection:text-white font-sans pb-20 relative transition-colors duration-500`}>
       <Toaster position="bottom-right" reverseOrder={false} />
-      
+
       <div className="fixed inset-0 z-0 pointer-events-none">
         <div className={`absolute inset-0 bg-[linear-gradient(to_right,#8080800a_1px,transparent_1px),linear-gradient(to_bottom,#8080800a_1px,transparent_1px)] bg-[size:24px_24px] ${isLightMode ? 'opacity-50' : 'opacity-100'}`} />
         <div className="absolute top-0 left-1/4 w-[50%] h-[30%] bg-violet-600/10 blur-[120px] rounded-full" />
@@ -312,22 +304,22 @@ export default function DashboardHome() {
                 <p className="text-[10px] font-bold tracking-[0.3em] text-zinc-500 uppercase mt-0.5">Global Telemetry</p>
               </div>
             </div>
-            
+
             <div className="relative w-full lg:w-[400px] group flex-1 lg:flex-none">
               <Search className={`absolute left-5 top-1/2 -translate-y-1/2 transition-colors z-10 ${isLightMode ? 'text-zinc-400 group-focus-within:text-cyan-500' : 'text-zinc-400 group-focus-within:text-cyan-400'}`} size={18} />
-              <input 
-                type="text" 
-                placeholder="Search node identifier..." 
-                value={searchQuery} 
+              <input
+                type="text"
+                placeholder="Search node identifier..."
+                value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className={`w-full backdrop-blur-xl py-3.5 pl-14 pr-6 rounded-2xl text-sm font-medium outline-none focus:ring-4 transition-all duration-300 relative ${isLightMode ? 'bg-zinc-100/50 border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:border-cyan-500/50 focus:bg-white focus:ring-cyan-500/15' : 'bg-black/40 border-white/10 text-white placeholder:text-zinc-500 focus:border-cyan-500/50 focus:bg-black/60 focus:ring-cyan-500/15 focus:shadow-[0_0_30px_rgba(6,182,212,0.15)]'}`} 
+                className={`w-full backdrop-blur-xl py-3.5 pl-14 pr-6 rounded-2xl text-sm font-medium outline-none focus:ring-4 transition-all duration-300 relative ${isLightMode ? 'bg-zinc-100/50 border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:border-cyan-500/50 focus:bg-white focus:ring-cyan-500/15' : 'bg-black/40 border-white/10 text-white placeholder:text-zinc-500 focus:border-cyan-500/50 focus:bg-black/60 focus:ring-cyan-500/15 focus:shadow-[0_0_30px_rgba(6,182,212,0.15)]'}`}
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
               <div className={`flex items-center border rounded-2xl p-1.5 shadow-inner transition-colors ${isLightMode ? 'bg-zinc-100 border-zinc-200' : 'bg-black/40 border-white/10'}`}>
-                <select 
-                  value={simulatorTargetNodeId} 
+                <select
+                  value={simulatorTargetNodeId}
                   onChange={(e) => setSimulatorTargetNodeId(e.target.value)}
                   className={`bg-transparent text-xs font-bold pl-3 pr-2 py-2 outline-none cursor-pointer w-[130px] truncate border-r ${isLightMode ? 'text-zinc-700 border-zinc-300' : 'text-zinc-300 border-white/10'}`}
                 >
@@ -335,29 +327,30 @@ export default function DashboardHome() {
                   <option value="" disabled className={isLightMode ? 'bg-white' : 'bg-zinc-900'}>---</option>
                   {monitoredNodes.map(node => <option key={node.id} value={node.id} className={isLightMode ? 'bg-white' : 'bg-zinc-900'}>{node.name}</option>)}
                 </select>
-                <div className="flex items-center px-2 gap-1.5">
-                  <button onClick={() => handleSimulateNodePing('success')} className="px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 transition-all active:scale-95 flex items-center gap-1.5 border border-emerald-500/20">
-                    <Zap size={14} /> <span className="text-[11px] font-black">200</span>
-                  </button>
-                  <button onClick={() => handleSimulateNodePing('error')} className="px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 transition-all active:scale-95 flex items-center gap-1.5 border border-rose-500/20">
-                    <AlertCircle size={14} /> <span className="text-[11px] font-black">503</span>
+                <div className="flex items-center px-2">
+                  <button
+                    onClick={handleForceCheck}
+                    className="px-4 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-500 transition-all active:scale-95 flex items-center gap-2 border border-cyan-500/20"
+                    title="Force immediate health check"
+                  >
+                    <Activity size={14} /> <span className="text-[11px] font-black tracking-wider uppercase">Force Ping</span>
                   </button>
                 </div>
               </div>
 
-              <button 
-                onClick={() => setIsLightMode(!isLightMode)} 
+              <button
+                onClick={() => setIsLightMode(!isLightMode)}
                 className={`p-4 rounded-2xl transition-all flex items-center justify-center ${isLightMode ? 'bg-zinc-200 text-zinc-600 hover:bg-zinc-300' : 'bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-white'}`}
               >
                 {isLightMode ? <Moon size={18} /> : <Sun size={18} />}
               </button>
 
-              <button 
+              <button
                 onClick={() => {
                   setNewNodeName('');
                   setNewNodeUrl('');
                   setIsAddNodeModalOpen(true);
-                }} 
+                }}
                 className={`flex-1 lg:flex-none flex items-center justify-center gap-2 px-6 py-4 rounded-2xl text-xs font-black tracking-widest transition-all active:scale-95 ${isLightMode ? 'bg-zinc-900 text-white hover:bg-zinc-800 shadow-[0_0_20px_rgba(0,0,0,0.1)]' : 'bg-white text-black hover:bg-zinc-200 shadow-[0_0_20px_rgba(255,255,255,0.15)]'}`}
               >
                 <Plus size={18} /> DEPLOY
@@ -374,7 +367,7 @@ export default function DashboardHome() {
               <p className={`text-3xl font-black leading-none mt-1 ${isLightMode ? 'text-zinc-900' : 'text-white'}`}>{monitoredNodes.length}</p>
             </div>
           </div>
-          
+
           <div className={`group flex-1 min-w-[240px] backdrop-blur-xl border rounded-[2rem] px-6 py-5 flex items-center gap-5 transition-all duration-300 hover:shadow-[0_0_40px_rgba(244,63,94,0.15)] ${isLightMode ? 'bg-white border-rose-500/20 hover:border-rose-500/40 shadow-sm' : 'bg-zinc-800/40 border-rose-500/30 hover:bg-zinc-800/60 hover:border-rose-500/50'}`}>
             <div className="w-3 h-3 rounded-full bg-rose-500 shadow-[0_0_15px_rgba(244,63,94,0.8)]" />
             <div>
@@ -382,7 +375,7 @@ export default function DashboardHome() {
               <p className={`text-3xl font-black leading-none mt-1 ${isLightMode ? 'text-zinc-900' : 'text-white'}`}>{globalErrorCount}</p>
             </div>
           </div>
-          
+
           <div className={`group flex-1 min-w-[240px] backdrop-blur-xl border rounded-[2rem] px-6 py-5 flex items-center gap-5 transition-all duration-300 hover:shadow-[0_0_40px_rgba(6,182,212,0.15)] ${isLightMode ? 'bg-white border-cyan-500/20 hover:border-cyan-500/40 shadow-sm' : 'bg-zinc-800/40 border-cyan-500/30 hover:bg-zinc-800/60 hover:border-cyan-500/50'}`}>
             <div className="w-3 h-3 rounded-full bg-cyan-500 shadow-[0_0_15px_rgba(6,182,212,0.8)]" />
             <div>
@@ -406,7 +399,7 @@ export default function DashboardHome() {
                 />
               ))}
             </AnimatePresence>
-            
+
             {filteredNodes.length === 0 && (
               <div className={`col-span-full flex flex-col items-center justify-center py-32 border border-dashed rounded-[2rem] backdrop-blur-sm ${isLightMode ? 'bg-white border-zinc-200' : 'bg-white/[0.01] border-white/5'}`}>
                 <div className={`p-6 rounded-full mb-6 ${isLightMode ? 'bg-zinc-100' : 'bg-white/[0.02]'}`}>
@@ -414,12 +407,12 @@ export default function DashboardHome() {
                 </div>
                 <h3 className={`text-xl font-bold mb-2 ${isLightMode ? 'text-zinc-900' : 'text-white'}`}>No Active Hardware Nodes</h3>
                 <p className="text-sm text-zinc-500 mb-6">Deploy a new monitor to start tracking telemetry.</p>
-                <button 
+                <button
                   onClick={() => {
                     setNewNodeName('');
                     setNewNodeUrl('');
                     setIsAddNodeModalOpen(true);
-                  }} 
+                  }}
                   className={`flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold transition-all ${isLightMode ? 'bg-zinc-900 text-white hover:bg-zinc-800' : 'bg-white/10 text-white hover:bg-white/15'}`}
                 >
                   Deploy First Node
@@ -433,17 +426,17 @@ export default function DashboardHome() {
       <AnimatePresence>
         {isAddNodeModalOpen && (
           <div className="fixed inset-0 z-[9998] flex items-center justify-center p-4">
-            <motion.div 
-              key="backdrop" 
-              initial={{ opacity: 0 }} 
-              animate={{ opacity: 1 }} 
-              exit={{ opacity: 0 }} 
+            <motion.div
+              key="backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
               onClick={() => {
                 setIsAddNodeModalOpen(false);
                 setNewNodeName('');
                 setNewNodeUrl('');
-              }} 
-              className={`absolute inset-0 backdrop-blur-xl ${isLightMode ? 'bg-white/80' : 'bg-black/80'}`} 
+              }}
+              className={`absolute inset-0 backdrop-blur-xl ${isLightMode ? 'bg-white/80' : 'bg-black/80'}`}
             />
             <motion.div key="modal" initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className={`relative w-full max-w-md border p-8 rounded-[2.5rem] shadow-2xl ${isLightMode ? 'bg-white border-zinc-200' : 'bg-[#0a0a0c] border-white/10'}`}>
               <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-cyan-500 to-transparent opacity-50" />
@@ -452,12 +445,12 @@ export default function DashboardHome() {
                   <h3 className={`text-2xl font-black ${isLightMode ? 'text-zinc-900' : 'text-white'}`}>Deploy Node</h3>
                   <p className="text-xs text-zinc-500 font-medium mt-1">Register new hardware endpoint.</p>
                 </div>
-                <button 
+                <button
                   onClick={() => {
                     setIsAddNodeModalOpen(false);
                     setNewNodeName('');
                     setNewNodeUrl('');
-                  }} 
+                  }}
                   className={`p-3 rounded-full transition-colors ${isLightMode ? 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900' : 'bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-white'}`}
                 >
                   <X size={20} />
@@ -541,7 +534,7 @@ const NodeCard = memo(({ node, isLightMode, onDelete, onLogClick, onMetricsClick
     <motion.div
       layout initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }}
       className={`group relative flex flex-col backdrop-blur-xl border rounded-[2rem] p-6 transition-all duration-300
-        ${isLightMode 
+        ${isLightMode
           ? (isUp ? 'bg-white border-emerald-500/20 hover:border-emerald-500/40 shadow-sm hover:shadow-md' : 'bg-white border-rose-500/30 hover:border-rose-500/50 shadow-sm hover:shadow-md')
           : (isUp ? 'bg-zinc-800/40 border-emerald-500/30 hover:bg-zinc-800/60 hover:border-emerald-500/50 hover:shadow-[0_0_40px_rgba(16,185,129,0.1)]' : 'bg-zinc-800/40 border-rose-500/40 hover:bg-zinc-800/60 hover:border-rose-500/60 hover:shadow-[0_0_40px_rgba(244,63,94,0.2)]')
         }
@@ -593,7 +586,7 @@ const NodeCard = memo(({ node, isLightMode, onDelete, onLogClick, onMetricsClick
             <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-zinc-500">No telemetry yet</div>
           ) : (
             recentLogs.map((log) => {
-              const isAutoPing = log.requestData?.action === "system_health_ping";
+              const isAutoPing = log.requestData?.action === "system_health_ping" || log.requestData?.action === "real_health_ping";
 
               let blockClasses = "";
               if (isAutoPing) {
@@ -656,7 +649,7 @@ const NodeCard = memo(({ node, isLightMode, onDelete, onLogClick, onMetricsClick
   return JSON.stringify(prevProps.node) === JSON.stringify(nextProps.node) && prevProps.isLightMode === nextProps.isLightMode;
 });
 
-  NodeCard.displayName = 'NodeCard';
+NodeCard.displayName = 'NodeCard';
 
 function MetricsModal({ node, isLightMode, onClose, onLogClick }: { node: Service, isLightMode: boolean, onClose: () => void, onLogClick: (log: Log, serviceName: string) => void }) {
   const [logSearchQuery, setLogSearchQuery] = useState('');
@@ -684,13 +677,13 @@ function MetricsModal({ node, isLightMode, onClose, onLogClick }: { node: Servic
     }
 
     if (!logSearchQuery.trim()) return baseLogs;
-    
+
     const query = logSearchQuery.toLowerCase();
     return baseLogs.filter(log => {
       const statusCodeStr = log.statusCode?.toString() || '';
       const errorStr = log.errorMessage?.toLowerCase() || '';
       const timeStr = new Date(log.checkedAt).toLocaleTimeString('en-US', { timeZone: 'UTC' }).toLowerCase();
-      
+
       return statusCodeStr.includes(query) || errorStr.includes(query) || timeStr.includes(query);
     });
   }, [sortedLogs, logSearchQuery, statusFilter]);
@@ -702,7 +695,7 @@ function MetricsModal({ node, isLightMode, onClose, onLogClick }: { node: Servic
       const monthDay = date.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
       const hour = date.getUTCHours().toString().padStart(2, '0');
       const label = `${monthDay} · ${hour}:00`;
-      
+
       if (!groups[label]) groups[label] = [];
       groups[label].push(log);
     });
@@ -727,13 +720,13 @@ function MetricsModal({ node, isLightMode, onClose, onLogClick }: { node: Servic
             <X size={24} />
           </button>
         </div>
-        
+
         <div className="overflow-y-auto p-8 custom-scrollbar">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
-            <div 
+            <div
               onClick={() => setStatusFilter('ALL')}
               className={`rounded-3xl p-6 cursor-pointer transition-all duration-300
-                ${isLightMode 
+                ${isLightMode
                   ? (statusFilter === 'ALL' ? 'bg-zinc-100 border-2 border-zinc-300 shadow-sm' : 'bg-zinc-50 border border-zinc-200 hover:bg-zinc-100')
                   : (statusFilter === 'ALL' ? 'bg-zinc-800/60 border-2 border-white/20 shadow-[0_0_20px_rgba(255,255,255,0.05)]' : 'bg-zinc-800/40 border border-white/5 hover:bg-zinc-800/60')
                 }
@@ -745,11 +738,11 @@ function MetricsModal({ node, isLightMode, onClose, onLogClick }: { node: Servic
                 <Percent size={18} className="text-zinc-500" />
               </div>
             </div>
-            
-            <div 
+
+            <div
               onClick={() => setStatusFilter(prev => prev === 'SUCCESS' ? 'ALL' : 'SUCCESS')}
               className={`rounded-3xl p-6 cursor-pointer transition-all duration-300
-                ${isLightMode 
+                ${isLightMode
                   ? (statusFilter === 'SUCCESS' ? 'bg-emerald-50 border-2 border-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.1)]' : 'bg-zinc-50 border border-emerald-500/20 hover:bg-emerald-50/50')
                   : (statusFilter === 'SUCCESS' ? 'bg-zinc-800/60 border-2 border-emerald-500/50 shadow-[0_0_20px_rgba(16,185,129,0.15)]' : 'bg-zinc-800/40 border border-emerald-500/10 hover:bg-zinc-800/60')
                 }
@@ -759,10 +752,10 @@ function MetricsModal({ node, isLightMode, onClose, onLogClick }: { node: Servic
               <span className="text-4xl font-black text-emerald-500">{successfulChecks}</span>
             </div>
 
-            <div 
+            <div
               onClick={() => setStatusFilter(prev => prev === 'ERROR' ? 'ALL' : 'ERROR')}
               className={`rounded-3xl p-6 cursor-pointer transition-all duration-300
-                ${isLightMode 
+                ${isLightMode
                   ? (statusFilter === 'ERROR' ? 'bg-rose-50 border-2 border-rose-400 shadow-[0_0_15px_rgba(244,63,94,0.1)]' : 'bg-zinc-50 border border-rose-500/20 hover:bg-rose-50/50')
                   : (statusFilter === 'ERROR' ? 'bg-zinc-800/60 border-2 border-rose-500/50 shadow-[0_0_20px_rgba(244,63,94,0.15)]' : 'bg-zinc-800/40 border border-rose-500/10 hover:bg-zinc-800/60')
                 }
@@ -783,19 +776,19 @@ function MetricsModal({ node, isLightMode, onClose, onLogClick }: { node: Servic
                   </span>
                 )}
               </p>
-              
+
               <div className="relative w-full sm:w-[280px] group">
                 <Search className={`absolute left-4 top-1/2 -translate-y-1/2 transition-colors z-10 ${isLightMode ? 'text-zinc-400 group-focus-within:text-cyan-500' : 'text-zinc-500 group-focus-within:text-cyan-400'}`} size={14} />
-                <input 
-                  type="text" 
-                  placeholder="Filter by code (e.g. 503) or time..." 
-                  value={logSearchQuery} 
+                <input
+                  type="text"
+                  placeholder="Filter by code (e.g. 503) or time..."
+                  value={logSearchQuery}
                   onChange={(e) => setLogSearchQuery(e.target.value)}
-                  className={`w-full py-2.5 pl-10 pr-4 rounded-xl text-xs font-medium outline-none focus:ring-2 transition-all duration-300 border ${isLightMode ? 'bg-white border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:border-cyan-500/50 focus:ring-cyan-500/15' : 'bg-zinc-900/50 border-white/10 text-white placeholder:text-zinc-600 focus:border-cyan-500/50 focus:bg-zinc-800/70 focus:ring-cyan-500/15'}`} 
+                  className={`w-full py-2.5 pl-10 pr-4 rounded-xl text-xs font-medium outline-none focus:ring-2 transition-all duration-300 border ${isLightMode ? 'bg-white border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:border-cyan-500/50 focus:ring-cyan-500/15' : 'bg-zinc-900/50 border-white/10 text-white placeholder:text-zinc-600 focus:border-cyan-500/50 focus:bg-zinc-800/70 focus:ring-cyan-500/15'}`}
                 />
               </div>
             </div>
-            
+
             <div className="space-y-6">
               {Object.keys(logsByTimeBlock).length === 0 ? (
                 <div className={`text-sm font-mono py-12 w-full text-center border border-dashed rounded-3xl ${isLightMode ? 'text-zinc-500 border-zinc-300 bg-zinc-50' : 'text-zinc-600 border-white/5'}`}>
@@ -808,7 +801,7 @@ function MetricsModal({ node, isLightMode, onClose, onLogClick }: { node: Servic
                       <span className={`text-xs font-mono font-bold ${isLightMode ? 'text-zinc-700' : 'text-zinc-300'}`}>{timeLabel}</span>
                       <span className="text-[9px] text-zinc-500 font-bold uppercase tracking-widest">{logs.length} Events</span>
                     </div>
-                    
+
                     <div className="flex flex-wrap gap-1.5">
                       {logs.map((log) => (
                         <div
@@ -837,7 +830,7 @@ function LogDetailsPanel({ log, serviceName, isLightMode, onClose }: { log: Log,
     return () => window.removeEventListener('keydown', handleEsc);
   }, [onClose]);
 
-  const isAutoPing = log.requestData?.action === "system_health_ping";
+  const isAutoPing = log.requestData?.action === "system_health_ping" || log.requestData?.action === "real_health_ping";
   const autoPingColorClass = log.isUp ? 'text-cyan-500' : 'text-amber-500';
   const autoPingBgClass = log.isUp ? 'bg-cyan-500/10 border-cyan-500/30' : 'bg-amber-500/10 border-amber-500/30';
   const autoPingShadowClass = log.isUp ? 'shadow-[0_0_20px_rgba(6,182,212,0.1)]' : 'shadow-[0_0_20px_rgba(245,158,11,0.1)]';
@@ -846,7 +839,7 @@ function LogDetailsPanel({ log, serviceName, isLightMode, onClose }: { log: Log,
     <div className="fixed inset-0 z-[9999] flex justify-end">
       <motion.div key="panel-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className={`absolute inset-0 backdrop-blur-md cursor-pointer ${isLightMode ? 'bg-white/60' : 'bg-black/60'}`} />
       <motion.div key="panel-content" initial={{ x: '100%', opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: '100%', opacity: 0 }} transition={{ type: 'spring', damping: 25, stiffness: 200 }} className={`relative h-full w-full max-w-xl border-l shadow-2xl flex flex-col ${isLightMode ? 'bg-white border-zinc-200 shadow-zinc-400' : 'bg-[#0a0a0c] border-white/10 shadow-black'}`}>
-        
+
         <div className={`p-8 border-b flex items-center justify-between shrink-0 ${isLightMode ? 'bg-zinc-50 border-zinc-200' : 'bg-white/[0.01] border-white/5'}`}>
           <div>
             <p className="text-[10px] font-bold text-cyan-500 uppercase tracking-[0.2em] mb-2">Payload Inspector</p>
@@ -860,7 +853,7 @@ function LogDetailsPanel({ log, serviceName, isLightMode, onClose }: { log: Log,
         </div>
 
         <div className="flex-1 overflow-y-auto p-8 space-y-6 custom-scrollbar">
-          
+
           {isAutoPing && (
             <div className={`px-5 py-4 border rounded-2xl flex items-center gap-3 ${autoPingBgClass} ${autoPingShadowClass}`}>
               {log.isUp ? <ShieldCheck size={20} className={autoPingColorClass} /> : <ShieldAlert size={20} className={autoPingColorClass} />}
@@ -880,11 +873,10 @@ function LogDetailsPanel({ log, serviceName, isLightMode, onClose }: { log: Log,
               <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-1.5">Timestamp (UTC)</p>
               <p className={`font-mono text-sm ${isLightMode ? 'text-zinc-700' : 'text-zinc-300'}`}>{new Date(log.checkedAt).toLocaleString('en-US', { timeZone: 'UTC' })}</p>
             </div>
-            <div className={`px-5 py-2.5 rounded-xl font-black font-mono text-sm border ${
-              isAutoPing 
+            <div className={`px-5 py-2.5 rounded-xl font-black font-mono text-sm border ${isAutoPing
                 ? (log.isUp ? 'bg-cyan-500/10 text-cyan-500 border-cyan-500/20' : 'bg-amber-500/10 text-amber-500 border-amber-500/20')
                 : (log.isUp ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' : 'bg-rose-500/10 text-rose-500 border-rose-500/20')
-            }`}>
+              }`}>
               CODE: {log.statusCode || 'N/A'}
             </div>
           </div>
