@@ -47,13 +47,13 @@ export async function GET() {
       await db.update(services)
         .set({ isUp })
         .where(eq(services.id, service.id));
-        
+
       return { name: service.name, status: isUp ? 'OK' : 'DOWN' };
     });
 
     const results = await Promise.all(checks);
-    return NextResponse.json({ message: "Patrulla completada", results });
+    return NextResponse.json({ message: "Check completed", results });
   } catch (error) {
-    return NextResponse.json({ error: "Fallo en el sistema de vigilancia" }, { status: 500 });
+    return NextResponse.json({ error: "System failure" }, { status: 500 });
   }
 }

@@ -7,7 +7,6 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     
-    // 1. Guardamos el registro detallado de la llamada
     await db.insert(serviceLogs).values({
       serviceId: body.serviceId,
       isUp: body.isUp,
@@ -17,7 +16,6 @@ export async function POST(request: Request) {
       responseData: body.responseData,
     });
 
-    // 2. Actualizamos el estado general del servicio (para saber si AHORA MISMO está caído o no)
     await db.update(services)
       .set({ 
         isUp: body.isUp, 
@@ -25,9 +23,24 @@ export async function POST(request: Request) {
       })
       .where(eq(services.id, body.serviceId));
 
+    if (!body.isUp) {
+      const webhookUrl = process.env.DISCORD_WEBHOOK_URL;
+      
+      if (webhookUrl) {
+        const payload = {
+          content: `🚨 **CRITICAL ALERT** 🚨\nNode ID **${body.serviceId}** is offline.\nStatus Code: ${body.statusCode}\nError: ${body.errorMessage}`
+        };
+        
+        await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        }).catch(() => {});
+      }
+    }
+
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("Error guardando el log:", error);
-    return NextResponse.json({ error: "Fallo al guardar el log" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to save log" }, { status: 500 });
   }
 }

@@ -15,7 +15,7 @@ export async function GET() {
 
     return NextResponse.json(data);
   } catch (error) {
-    return NextResponse.json({ error: "Error interno" }, { status: 500 });
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }
 
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     
     return NextResponse.json(newService);
   } catch (error) {
-    return NextResponse.json({ error: "Error al crear" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to create service" }, { status: 500 });
   }
 }
 
@@ -40,7 +40,7 @@ export async function DELETE(request: Request) {
     const idString = searchParams.get('id');
     
     if (!idString) {
-      return NextResponse.json({ error: "ID requerido" }, { status: 400 });
+      return NextResponse.json({ error: "ID is required" }, { status: 400 });
     }
 
     const id = parseInt(idString);
@@ -50,6 +50,6 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    return NextResponse.json({ error: "Error interno" }, { status: 500 });
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }
