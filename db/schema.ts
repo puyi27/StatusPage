@@ -1,11 +1,12 @@
 import { pgTable, serial, text, timestamp, boolean, integer, json } from "drizzle-orm/pg-core";
 
-export const services = pgTable("services", {
-  id: serial("id").primaryKey(),
-  name: text("name").notNull(),
-  url: text("url").notNull(),
-  isUp: boolean("is_up").default(true),
-  lastChecked: timestamp("last_checked").defaultNow(),
+export const services = pgTable('services', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  url: text('url').notNull(),
+  isUp: boolean('is_up').default(true),
+  lastChecked: timestamp('last_checked').defaultNow(),
+  headers: text('headers')
 });
 
 export const serviceLogs = pgTable("service_logs", {

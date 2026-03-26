@@ -19,7 +19,9 @@ import {
   Percent,
   AlertTriangle,
   Sun,
-  Moon
+  Moon,
+  FlaskConical,
+  Pencil
 } from 'lucide-react';
 
 interface Log {
@@ -52,6 +54,21 @@ export default function DashboardHome() {
   const [nodeToDelete, setNodeToDelete] = useState<Service | null>(null);
   const [simulatorTargetNodeId, setSimulatorTargetNodeId] = useState<string>('ALL');
   const [isLightMode, setIsLightMode] = useState(false);
+  const [headersInput, setHeadersInput] = useState('');
+
+  const [isSandboxModalOpen, setIsSandboxModalOpen] = useState(false);
+  const [sandboxNodeId, setSandboxNodeId] = useState<number | null>(null);
+  const [sandboxUrl, setSandboxUrl] = useState('');
+  const [sandboxMethod, setSandboxMethod] = useState('GET');
+  const [sandboxHeaders, setSandboxHeaders] = useState('');
+  const [sandboxQueryParams, setSandboxQueryParams] = useState('');
+  const [sandboxBody, setSandboxBody] = useState('');
+
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editingNodeId, setEditingNodeId] = useState<number | null>(null);
+  const [editNodeName, setEditNodeName] = useState('');
+  const [editNodeUrl, setEditNodeUrl] = useState('');
+  const [editHeadersInput, setEditHeadersInput] = useState('');
 
   const fetchNodeData = useCallback(async () => {
     try {
@@ -81,7 +98,7 @@ export default function DashboardHome() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           url: node.url,
-          headers: node.headers || {} // Enviamos las cabeceras si el nodo las tiene
+          headers: node.headers ? (typeof node.headers === 'string' ? JSON.parse(node.headers) : node.headers) : {}
         })
       });
 
@@ -129,11 +146,11 @@ export default function DashboardHome() {
         target_url: node.url,
         timestamp: new Date().toISOString()
       },
-      responseData: isSuccess ? {
-        status: "ACK",
+      responseData: {
+        status: isSuccess ? "ACK" : "ERR",
         latency_ms,
         payload: responseBody
-      } : null
+      }
     };
 
     return fetch('/api/logs', {
@@ -154,7 +171,7 @@ export default function DashboardHome() {
   }, [monitoredNodes, simulatorTargetNodeId]);
 
   useEffect(() => {
-    const POLL_INTERVAL_MS = 100000;
+    const POLL_INTERVAL_MS = 300000;
     let isPolling = false;
 
     const watchdogTimer = setInterval(async () => {
@@ -185,23 +202,171 @@ export default function DashboardHome() {
     });
 
     try {
+      let parsedHeaders = {};
+      if (headersInput) {
+        parsedHeaders = JSON.parse(headersInput);
+      }
+
       const response = await fetch('/api/services', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newNodeName, url: newNodeUrl }),
+        body: JSON.stringify({
+          name: newNodeName,
+          url: newNodeUrl,
+          headers: parsedHeaders
+        }),
       });
 
       if (response.ok) {
         await fetchNodeData();
         setNewNodeName('');
         setNewNodeUrl('');
+        setHeadersInput('');
         setIsAddNodeModalOpen(false);
         toast.success('Node deployed successfully', { id: loadingToast, style: { background: '#0a0a0c', color: '#fff', border: '1px solid rgba(16,185,129,0.3)' } });
       } else {
         throw new Error('Failed to create');
       }
     } catch (error) {
-      toast.error('Failed to register hardware', { id: loadingToast, style: { background: '#0a0a0c', color: '#fff', border: '1px solid rgba(244,63,94,0.3)' } });
+      toast.error('Failed to register hardware or invalid JSON in headers', { id: loadingToast, style: { background: '#0a0a0c', color: '#fff', border: '1px solid rgba(244,63,94,0.3)' } });
+    }
+  };
+
+  const handleUpdateNode = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editingNodeId) return;
+
+    const loadingToast = toast.loading('Updating node configuration...', {
+      style: { background: '#0a0a0c', color: '#fff', border: '1px solid rgba(255,255,255,0.1)' }
+    });
+
+    try {
+      let parsedHeaders = {};
+      if (editHeadersInput) {
+        parsedHeaders = JSON.parse(editHeadersInput);
+      }
+
+      const response = await fetch('/api/services', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editingNodeId,
+          name: editNodeName,
+          url: editNodeUrl,
+          headers: parsedHeaders
+        }),
+      });
+
+      if (response.ok) {
+        await fetchNodeData();
+        setIsEditModalOpen(false);
+        toast.success('Node configuration updated', { id: loadingToast, style: { background: '#0a0a0c', color: '#fff', border: '1px solid rgba(16,185,129,0.3)' } });
+      } else {
+        throw new Error('Failed to update');
+      }
+    } catch (error) {
+      toast.error('Failed to update hardware or invalid JSON in headers', { id: loadingToast, style: { background: '#0a0a0c', color: '#fff', border: '1px solid rgba(244,63,94,0.3)' } });
+    }
+  };
+
+  const handleSandboxTest = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const loadingToast = toast.loading('Executing sandbox request...', {
+      style: { background: '#0a0a0c', color: '#fff', border: '1px solid rgba(255,255,255,0.1)' }
+    });
+
+    try {
+      let parsedHeaders = {};
+      if (sandboxHeaders) parsedHeaders = JSON.parse(sandboxHeaders);
+
+      let finalUrl = sandboxUrl;
+      if (sandboxQueryParams) {
+        const parsedParams = JSON.parse(sandboxQueryParams);
+        const urlObj = new URL(finalUrl);
+        Object.keys(parsedParams).forEach(key => {
+          urlObj.searchParams.append(key, parsedParams[key]);
+        });
+        finalUrl = urlObj.toString();
+      }
+
+      let parsedBody = null;
+      if (sandboxBody && ['POST', 'PUT', 'PATCH'].includes(sandboxMethod)) {
+        parsedBody = JSON.parse(sandboxBody);
+      }
+
+      const requestPayload = {
+        url: finalUrl,
+        method: sandboxMethod,
+        headers: parsedHeaders,
+        payload: parsedBody
+      };
+
+      const res = await fetch('/api/ping', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestPayload)
+      });
+
+      const pingResult = await res.json();
+
+      toast.dismiss(loadingToast);
+      setIsSandboxModalOpen(false);
+
+      const requestData = {
+        action: sandboxNodeId ? "manual_sandbox_ping" : "sandbox_test_ping",
+        method: sandboxMethod,
+        target_url: finalUrl,
+        headers: parsedHeaders,
+        body: parsedBody,
+        timestamp: new Date().toISOString()
+      };
+
+      const responseData = {
+        status: pingResult.isUp ? "ACK" : "ERR",
+        latency_ms: pingResult.latency_ms,
+        payload: pingResult.data
+      };
+
+      const fakeLog: Log = {
+        id: Date.now(),
+        isUp: pingResult.isUp,
+        statusCode: pingResult.statusCode,
+        errorMessage: pingResult.errorMessage || null,
+        requestData,
+        responseData,
+        checkedAt: new Date().toISOString()
+      };
+
+      let serviceName = 'Sandbox Execution';
+
+      if (sandboxNodeId) {
+        const savePayload = {
+          serviceId: sandboxNodeId,
+          isUp: pingResult.isUp,
+          statusCode: pingResult.statusCode,
+          errorMessage: pingResult.errorMessage || null,
+          requestData,
+          responseData
+        };
+
+        await fetch('/api/logs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(savePayload)
+        });
+
+        await fetchNodeData();
+
+        const targetNode = monitoredNodes.find(n => n.id === sandboxNodeId);
+        if (targetNode) {
+          serviceName = targetNode.name;
+        }
+      }
+
+      setSelectedLogDetails({ log: fakeLog, serviceName });
+
+    } catch (error: any) {
+      toast.error('Invalid JSON format or malformed URL', { id: loadingToast, style: { background: '#0a0a0c', color: '#fff', border: '1px solid rgba(244,63,94,0.3)' } });
     }
   };
 
@@ -265,6 +430,24 @@ export default function DashboardHome() {
     setNodeToDelete(node);
   }, []);
 
+  const handleOpenSandboxWithNode = useCallback((node: Service) => {
+    setSandboxNodeId(node.id);
+    setSandboxUrl(node.url);
+    setSandboxMethod('GET');
+    setSandboxHeaders(node.headers ? (typeof node.headers === 'string' ? node.headers : JSON.stringify(node.headers, null, 2)) : '');
+    setSandboxQueryParams('');
+    setSandboxBody('');
+    setIsSandboxModalOpen(true);
+  }, []);
+
+  const handleOpenEditNode = useCallback((node: Service) => {
+    setEditingNodeId(node.id);
+    setEditNodeName(node.name);
+    setEditNodeUrl(node.url);
+    setEditHeadersInput(node.headers ? (typeof node.headers === 'string' ? node.headers : JSON.stringify(node.headers, null, 2)) : '');
+    setIsEditModalOpen(true);
+  }, []);
+
   const filteredNodes = useMemo(() => {
     return monitoredNodes
       .filter(node => node.name.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -292,8 +475,9 @@ export default function DashboardHome() {
 
       <div className="relative z-10 max-w-[1400px] mx-auto px-6 py-12">
         <header className="relative z-40 mb-12">
-          <div className={`flex flex-col lg:flex-row justify-between items-center gap-6 backdrop-blur-2xl border p-4 pr-6 rounded-[2rem] shadow-2xl transition-colors duration-500 ${isLightMode ? 'bg-white/60 border-zinc-200 shadow-zinc-200/50' : 'bg-zinc-900/60 border-white/5 shadow-black/50'}`}>
-            <div className="flex items-center gap-4 pl-4 w-full lg:w-auto">
+          <div className={`flex flex-col xl:flex-row justify-between items-center gap-6 backdrop-blur-2xl border p-4 pr-6 rounded-[2rem] shadow-2xl transition-colors duration-500 ${isLightMode ? 'bg-white/60 border-zinc-200 shadow-zinc-200/50' : 'bg-zinc-900/60 border-white/5 shadow-black/50'}`}>
+
+            <div className="flex items-center gap-4 pl-4 w-full xl:w-auto shrink-0">
               <div className="p-2.5 bg-gradient-to-br from-violet-500 to-cyan-500 rounded-xl shadow-[0_0_20px_rgba(139,92,246,0.3)]">
                 <Cpu size={24} className="text-white" />
               </div>
@@ -305,7 +489,7 @@ export default function DashboardHome() {
               </div>
             </div>
 
-            <div className="relative w-full lg:w-[400px] group flex-1 lg:flex-none">
+            <div className="relative w-full xl:max-w-[320px] group flex-1">
               <Search className={`absolute left-5 top-1/2 -translate-y-1/2 transition-colors z-10 ${isLightMode ? 'text-zinc-400 group-focus-within:text-cyan-500' : 'text-zinc-400 group-focus-within:text-cyan-400'}`} size={18} />
               <input
                 type="text"
@@ -316,7 +500,8 @@ export default function DashboardHome() {
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+            <div className="flex flex-wrap xl:flex-nowrap items-center justify-end gap-3 w-full xl:w-auto shrink-0">
+
               <div className={`flex items-center border rounded-2xl p-1.5 shadow-inner transition-colors ${isLightMode ? 'bg-zinc-100 border-zinc-200' : 'bg-black/40 border-white/10'}`}>
                 <select
                   value={simulatorTargetNodeId}
@@ -330,7 +515,7 @@ export default function DashboardHome() {
                 <div className="flex items-center px-2">
                   <button
                     onClick={handleForceCheck}
-                    className="px-4 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-500 transition-all active:scale-95 flex items-center gap-2 border border-cyan-500/20"
+                    className="px-4 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-500 transition-all active:scale-95 flex items-center gap-2 border border-cyan-500/20 whitespace-nowrap"
                     title="Force immediate health check"
                   >
                     <Activity size={14} /> <span className="text-[11px] font-black tracking-wider uppercase">Force Ping</span>
@@ -340,18 +525,34 @@ export default function DashboardHome() {
 
               <button
                 onClick={() => setIsLightMode(!isLightMode)}
-                className={`p-4 rounded-2xl transition-all flex items-center justify-center ${isLightMode ? 'bg-zinc-200 text-zinc-600 hover:bg-zinc-300' : 'bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-white'}`}
+                className={`p-3.5 rounded-2xl transition-all flex items-center justify-center shrink-0 ${isLightMode ? 'bg-zinc-200 text-zinc-600 hover:bg-zinc-300' : 'bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-white'}`}
               >
                 {isLightMode ? <Moon size={18} /> : <Sun size={18} />}
               </button>
 
               <button
                 onClick={() => {
+                  setSandboxNodeId(null);
+                  setSandboxUrl('');
+                  setSandboxMethod('GET');
+                  setSandboxHeaders('');
+                  setSandboxQueryParams('');
+                  setSandboxBody('');
+                  setIsSandboxModalOpen(true);
+                }}
+                className={`flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-xs font-black tracking-widest transition-all active:scale-95 whitespace-nowrap ${isLightMode ? 'bg-violet-100 text-violet-700 hover:bg-violet-200' : 'bg-violet-500/10 text-violet-400 hover:bg-violet-500/20 hover:text-violet-300'}`}
+              >
+                <FlaskConical size={18} /> SANDBOX
+              </button>
+
+              <button
+                onClick={() => {
                   setNewNodeName('');
                   setNewNodeUrl('');
+                  setHeadersInput('');
                   setIsAddNodeModalOpen(true);
                 }}
-                className={`flex-1 lg:flex-none flex items-center justify-center gap-2 px-6 py-4 rounded-2xl text-xs font-black tracking-widest transition-all active:scale-95 ${isLightMode ? 'bg-zinc-900 text-white hover:bg-zinc-800 shadow-[0_0_20px_rgba(0,0,0,0.1)]' : 'bg-white text-black hover:bg-zinc-200 shadow-[0_0_20px_rgba(255,255,255,0.15)]'}`}
+                className={`flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-xs font-black tracking-widest transition-all active:scale-95 whitespace-nowrap ${isLightMode ? 'bg-zinc-900 text-white hover:bg-zinc-800 shadow-[0_0_20px_rgba(0,0,0,0.1)]' : 'bg-white text-black hover:bg-zinc-200 shadow-[0_0_20px_rgba(255,255,255,0.15)]'}`}
               >
                 <Plus size={18} /> DEPLOY
               </button>
@@ -396,6 +597,8 @@ export default function DashboardHome() {
                   onDelete={handleRequestDelete}
                   onLogClick={handleOpenLogDetails}
                   onMetricsClick={handleOpenMetrics}
+                  onSandboxClick={handleOpenSandboxWithNode}
+                  onEditClick={handleOpenEditNode}
                 />
               ))}
             </AnimatePresence>
@@ -411,6 +614,7 @@ export default function DashboardHome() {
                   onClick={() => {
                     setNewNodeName('');
                     setNewNodeUrl('');
+                    setHeadersInput('');
                     setIsAddNodeModalOpen(true);
                   }}
                   className={`flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold transition-all ${isLightMode ? 'bg-zinc-900 text-white hover:bg-zinc-800' : 'bg-white/10 text-white hover:bg-white/15'}`}
@@ -424,10 +628,104 @@ export default function DashboardHome() {
       </div>
 
       <AnimatePresence>
+        {isSandboxModalOpen && (
+          <div className="fixed inset-0 z-[9998] flex items-center justify-center p-4">
+            <motion.div
+              key="sandbox-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsSandboxModalOpen(false)}
+              className={`absolute inset-0 backdrop-blur-xl ${isLightMode ? 'bg-white/80' : 'bg-black/80'}`}
+            />
+            <motion.div key="sandbox-modal" initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className={`relative w-full max-w-lg border p-8 rounded-[2.5rem] shadow-2xl ${isLightMode ? 'bg-white border-zinc-200' : 'bg-[#0a0a0c] border-white/10'}`}>
+              <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-violet-500 to-transparent opacity-50" />
+              <div className="flex justify-between items-center mb-8">
+                <div>
+                  <h3 className={`text-2xl font-black flex items-center gap-2 ${isLightMode ? 'text-zinc-900' : 'text-white'}`}>
+                    <FlaskConical size={24} className="text-violet-500" /> API Sandbox
+                  </h3>
+                  <p className="text-xs text-zinc-500 font-medium mt-1">
+                    {sandboxNodeId ? 'Executing direct test on active node.' : 'Execute one-off isolated requests.'}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setIsSandboxModalOpen(false)}
+                  className={`p-3 rounded-full transition-colors ${isLightMode ? 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900' : 'bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-white'}`}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              <form onSubmit={handleSandboxTest} className="space-y-4">
+                <div className="flex gap-3">
+                  <div className="w-1/3 space-y-2">
+                    <label className="text-[10px] uppercase font-bold text-zinc-500 tracking-widest pl-1">Method</label>
+                    <select
+                      value={sandboxMethod}
+                      onChange={(e) => setSandboxMethod(e.target.value)}
+                      className={`w-full border p-4 rounded-2xl text-sm font-bold focus:border-violet-500/50 outline-none transition-all ${isLightMode ? 'bg-zinc-50 border-zinc-200 text-zinc-900' : 'bg-black/50 border-white/5 text-white'}`}
+                    >
+                      <option value="GET">GET</option>
+                      <option value="POST">POST</option>
+                      <option value="PUT">PUT</option>
+                      <option value="DELETE">DELETE</option>
+                    </select>
+                  </div>
+                  <div className="w-2/3 space-y-2">
+                    <label className="text-[10px] uppercase font-bold text-zinc-500 tracking-widest pl-1">Target URL</label>
+                    <input type="url" placeholder="https://..." value={sandboxUrl} onChange={(e) => setSandboxUrl(e.target.value)} required className={`w-full border p-4 rounded-2xl text-sm font-mono focus:border-violet-500/50 outline-none transition-all ${isLightMode ? 'bg-zinc-50 border-zinc-200 text-zinc-900 placeholder:text-zinc-500' : 'bg-black/50 border-white/5 text-white placeholder:text-zinc-500'}`} />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <label className="text-[10px] uppercase font-bold text-zinc-500 tracking-widest pl-1">Params (JSON)</label>
+                    <textarea
+                      className={`w-full p-4 rounded-2xl text-sm font-mono focus:border-violet-500/50 outline-none transition-all border ${isLightMode ? 'bg-zinc-50 border-zinc-200 text-zinc-900 placeholder:text-zinc-500' : 'bg-black/50 border-white/5 text-white placeholder:text-zinc-500'}`}
+                      placeholder='{"q": "sevilla"}'
+                      value={sandboxQueryParams}
+                      onChange={(e) => setSandboxQueryParams(e.target.value)}
+                      rows={2}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[10px] uppercase font-bold text-zinc-500 tracking-widest pl-1">Headers (JSON)</label>
+                    <textarea
+                      className={`w-full p-4 rounded-2xl text-sm font-mono focus:border-violet-500/50 outline-none transition-all border ${isLightMode ? 'bg-zinc-50 border-zinc-200 text-zinc-900 placeholder:text-zinc-500' : 'bg-black/50 border-white/5 text-white placeholder:text-zinc-500'}`}
+                      placeholder='{"Token": "123"}'
+                      value={sandboxHeaders}
+                      onChange={(e) => setSandboxHeaders(e.target.value)}
+                      rows={2}
+                    />
+                  </div>
+                </div>
+
+                {['POST', 'PUT', 'PATCH'].includes(sandboxMethod) && (
+                  <div className="space-y-2">
+                    <label className="text-[10px] uppercase font-bold text-zinc-500 tracking-widest pl-1">Payload Body (JSON)</label>
+                    <textarea
+                      className={`w-full p-4 rounded-2xl text-sm font-mono focus:border-violet-500/50 outline-none transition-all border ${isLightMode ? 'bg-zinc-50 border-zinc-200 text-zinc-900 placeholder:text-zinc-500' : 'bg-black/50 border-white/5 text-white placeholder:text-zinc-500'}`}
+                      placeholder='{"email": "user@example.com", "name": "John"}'
+                      value={sandboxBody}
+                      onChange={(e) => setSandboxBody(e.target.value)}
+                      rows={4}
+                    />
+                  </div>
+                )}
+                <button type="submit" className={`w-full text-xs font-black p-4 rounded-2xl transition-all shadow-md active:scale-[0.98] uppercase tracking-widest mt-6 bg-violet-500 hover:bg-violet-600 text-white shadow-[0_0_20px_rgba(139,92,246,0.2)]`}>
+                  {sandboxNodeId ? 'Execute & Save to History' : 'Execute Test Ping'}
+                </button>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
         {isAddNodeModalOpen && (
           <div className="fixed inset-0 z-[9998] flex items-center justify-center p-4">
             <motion.div
-              key="backdrop"
+              key="backdrop-add"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -435,10 +733,11 @@ export default function DashboardHome() {
                 setIsAddNodeModalOpen(false);
                 setNewNodeName('');
                 setNewNodeUrl('');
+                setHeadersInput('');
               }}
               className={`absolute inset-0 backdrop-blur-xl ${isLightMode ? 'bg-white/80' : 'bg-black/80'}`}
             />
-            <motion.div key="modal" initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className={`relative w-full max-w-md border p-8 rounded-[2.5rem] shadow-2xl ${isLightMode ? 'bg-white border-zinc-200' : 'bg-[#0a0a0c] border-white/10'}`}>
+            <motion.div key="modal-add" initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className={`relative w-full max-w-md border p-8 rounded-[2.5rem] shadow-2xl ${isLightMode ? 'bg-white border-zinc-200' : 'bg-[#0a0a0c] border-white/10'}`}>
               <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-cyan-500 to-transparent opacity-50" />
               <div className="flex justify-between items-center mb-8">
                 <div>
@@ -450,6 +749,7 @@ export default function DashboardHome() {
                     setIsAddNodeModalOpen(false);
                     setNewNodeName('');
                     setNewNodeUrl('');
+                    setHeadersInput('');
                   }}
                   className={`p-3 rounded-full transition-colors ${isLightMode ? 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900' : 'bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-white'}`}
                 >
@@ -459,14 +759,88 @@ export default function DashboardHome() {
               <form onSubmit={handleCreateNewNode} className="space-y-5">
                 <div className="space-y-2">
                   <label className="text-[10px] uppercase font-bold text-zinc-500 tracking-widest pl-1">Hardware Label</label>
-                  <input type="text" placeholder="e.g. PLC-Alpha-Sector-7" value={newNodeName} onChange={(e) => setNewNodeName(e.target.value)} required className={`w-full border p-4 rounded-2xl text-sm focus:border-cyan-500/50 outline-none transition-all ${isLightMode ? 'bg-zinc-50 border-zinc-200 text-zinc-900 placeholder:text-zinc-400' : 'bg-black/50 border-white/5 text-white placeholder:text-zinc-700'}`} />
+                  <input type="text" placeholder="e.g. PLC-Alpha-Sector-7" value={newNodeName} onChange={(e) => setNewNodeName(e.target.value)} required className={`w-full border p-4 rounded-2xl text-sm focus:border-cyan-500/50 outline-none transition-all ${isLightMode ? 'bg-zinc-50 border-zinc-200 text-zinc-900 placeholder:text-zinc-500' : 'bg-black/50 border-white/5 text-white placeholder:text-zinc-500'}`} />
                 </div>
                 <div className="space-y-2">
                   <label className="text-[10px] uppercase font-bold text-zinc-500 tracking-widest pl-1">Endpoint URL</label>
-                  <input type="url" placeholder="https://api.internal.net/v1/..." value={newNodeUrl} onChange={(e) => setNewNodeUrl(e.target.value)} required className={`w-full border p-4 rounded-2xl text-sm font-mono focus:border-cyan-500/50 outline-none transition-all ${isLightMode ? 'bg-zinc-50 border-zinc-200 text-zinc-900 placeholder:text-zinc-400' : 'bg-black/50 border-white/5 text-white placeholder:text-zinc-700'}`} />
+                  <input type="url" placeholder="https://api.internal.net/v1/..." value={newNodeUrl} onChange={(e) => setNewNodeUrl(e.target.value)} required className={`w-full border p-4 rounded-2xl text-sm font-mono focus:border-cyan-500/50 outline-none transition-all ${isLightMode ? 'bg-zinc-50 border-zinc-200 text-zinc-900 placeholder:text-zinc-500' : 'bg-black/50 border-white/5 text-white placeholder:text-zinc-500'}`} />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[10px] uppercase font-bold text-zinc-500 tracking-widest pl-1">Headers (JSON)</label>
+                  <textarea
+                    className={`w-full p-4 rounded-2xl text-sm font-mono focus:border-cyan-500/50 outline-none transition-all border ${isLightMode ? 'bg-zinc-50 border-zinc-200 text-zinc-900 placeholder:text-zinc-500' : 'bg-black/50 border-white/5 text-white placeholder:text-zinc-500'}`}
+                    placeholder='{"x-api-key": "your_key"}'
+                    value={headersInput}
+                    onChange={(e) => setHeadersInput(e.target.value)}
+                    rows={3}
+                  />
                 </div>
                 <button type="submit" className={`w-full text-xs font-black p-4 rounded-2xl transition-all shadow-md active:scale-[0.98] uppercase tracking-widest mt-6 ${isLightMode ? 'bg-zinc-900 text-white hover:bg-zinc-800' : 'bg-white text-black hover:bg-zinc-200'}`}>
                   Initialize Monitor
+                </button>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {isEditModalOpen && (
+          <div className="fixed inset-0 z-[9998] flex items-center justify-center p-4">
+            <motion.div
+              key="backdrop-edit"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => {
+                setIsEditModalOpen(false);
+                setEditingNodeId(null);
+                setEditNodeName('');
+                setEditNodeUrl('');
+                setEditHeadersInput('');
+              }}
+              className={`absolute inset-0 backdrop-blur-xl ${isLightMode ? 'bg-white/80' : 'bg-black/80'}`}
+            />
+            <motion.div key="modal-edit" initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className={`relative w-full max-w-md border p-8 rounded-[2.5rem] shadow-2xl ${isLightMode ? 'bg-white border-zinc-200' : 'bg-[#0a0a0c] border-white/10'}`}>
+              <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-cyan-500 to-transparent opacity-50" />
+              <div className="flex justify-between items-center mb-8">
+                <div>
+                  <h3 className={`text-2xl font-black ${isLightMode ? 'text-zinc-900' : 'text-white'}`}>Edit Node</h3>
+                  <p className="text-xs text-zinc-500 font-medium mt-1">Update hardware endpoint configuration.</p>
+                </div>
+                <button
+                  onClick={() => {
+                    setIsEditModalOpen(false);
+                    setEditingNodeId(null);
+                    setEditNodeName('');
+                    setEditNodeUrl('');
+                    setEditHeadersInput('');
+                  }}
+                  className={`p-3 rounded-full transition-colors ${isLightMode ? 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900' : 'bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-white'}`}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              <form onSubmit={handleUpdateNode} className="space-y-5">
+                <div className="space-y-2">
+                  <label className="text-[10px] uppercase font-bold text-zinc-500 tracking-widest pl-1">Hardware Label</label>
+                  <input type="text" value={editNodeName} onChange={(e) => setEditNodeName(e.target.value)} required className={`w-full border p-4 rounded-2xl text-sm focus:border-cyan-500/50 outline-none transition-all ${isLightMode ? 'bg-zinc-50 border-zinc-200 text-zinc-900' : 'bg-black/50 border-white/5 text-white'}`} />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[10px] uppercase font-bold text-zinc-500 tracking-widest pl-1">Endpoint URL</label>
+                  <input type="url" value={editNodeUrl} onChange={(e) => setEditNodeUrl(e.target.value)} required className={`w-full border p-4 rounded-2xl text-sm font-mono focus:border-cyan-500/50 outline-none transition-all ${isLightMode ? 'bg-zinc-50 border-zinc-200 text-zinc-900' : 'bg-black/50 border-white/5 text-white'}`} />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[10px] uppercase font-bold text-zinc-500 tracking-widest pl-1">Headers (JSON)</label>
+                  <textarea
+                    className={`w-full p-4 rounded-2xl text-sm font-mono focus:border-cyan-500/50 outline-none transition-all border ${isLightMode ? 'bg-zinc-50 border-zinc-200 text-zinc-900' : 'bg-black/50 border-white/5 text-white'}`}
+                    value={editHeadersInput}
+                    onChange={(e) => setEditHeadersInput(e.target.value)}
+                    rows={3}
+                  />
+                </div>
+                <button type="submit" className={`w-full text-xs font-black p-4 rounded-2xl transition-all shadow-md active:scale-[0.98] uppercase tracking-widest mt-6 ${isLightMode ? 'bg-zinc-900 text-white hover:bg-zinc-800' : 'bg-white text-black hover:bg-zinc-200'}`}>
+                  Save Changes
                 </button>
               </form>
             </motion.div>
@@ -517,7 +891,7 @@ export default function DashboardHome() {
   );
 }
 
-const NodeCard = memo(({ node, isLightMode, onDelete, onLogClick, onMetricsClick }: { node: Service, isLightMode: boolean, onDelete: (node: Service) => void, onLogClick: (log: Log, serviceName: string) => void, onMetricsClick: (node: Service) => void }) => {
+const NodeCard = memo(({ node, isLightMode, onDelete, onLogClick, onMetricsClick, onSandboxClick, onEditClick }: { node: Service, isLightMode: boolean, onDelete: (node: Service) => void, onLogClick: (log: Log, serviceName: string) => void, onMetricsClick: (node: Service) => void, onSandboxClick: (node: Service) => void, onEditClick: (node: Service) => void }) => {
   const sortedLogs = useMemo(() => {
     return [...(node.logs || [])]
       .filter(l => l.checkedAt && !isNaN(new Date(l.checkedAt).getTime()))
@@ -555,9 +929,17 @@ const NodeCard = memo(({ node, isLightMode, onDelete, onLogClick, onMetricsClick
           </div>
         </div>
 
-        <button onClick={() => onDelete(node)} className={`opacity-0 group-hover:opacity-100 shrink-0 p-2.5 rounded-xl transition-all border border-transparent ${isLightMode ? 'text-zinc-400 hover:text-rose-500 hover:bg-rose-50 hover:border-rose-200' : 'text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 hover:border-rose-500/20'}`}>
-          <Trash2 size={18} />
-        </button>
+        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
+          <button onClick={(e) => { e.stopPropagation(); onEditClick(node); }} className={`p-2.5 rounded-xl transition-all border border-transparent ${isLightMode ? 'text-zinc-400 hover:text-cyan-500 hover:bg-cyan-50 hover:border-cyan-200' : 'text-zinc-400 hover:text-cyan-500 hover:bg-cyan-500/10 hover:border-cyan-500/20'}`} title="Edit Node">
+            <Pencil size={18} />
+          </button>
+          <button onClick={(e) => { e.stopPropagation(); onSandboxClick(node); }} className={`p-2.5 rounded-xl transition-all border border-transparent ${isLightMode ? 'text-zinc-400 hover:text-violet-500 hover:bg-violet-50 hover:border-violet-200' : 'text-zinc-400 hover:text-violet-500 hover:bg-violet-500/10 hover:border-violet-500/20'}`} title="Test in Sandbox">
+            <FlaskConical size={18} />
+          </button>
+          <button onClick={(e) => { e.stopPropagation(); onDelete(node); }} className={`p-2.5 rounded-xl transition-all border border-transparent ${isLightMode ? 'text-zinc-400 hover:text-rose-500 hover:bg-rose-50 hover:border-rose-200' : 'text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 hover:border-rose-500/20'}`} title="Delete Node">
+            <Trash2 size={18} />
+          </button>
+        </div>
       </div>
 
       <div className="flex justify-between items-end mb-4 px-1" onClick={() => onMetricsClick(node)}>
@@ -578,7 +960,7 @@ const NodeCard = memo(({ node, isLightMode, onDelete, onLogClick, onMetricsClick
 
       <div className="mt-auto">
         <div className="flex justify-between items-end mb-2 px-1">
-          <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-[0.2em]">Live Trace (60 Events)</span>
+          <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-[0.2em]">Live Trace ({recentLogs.length} Events)</span>
         </div>
 
         <div className={`flex items-end gap-[2px] h-12 w-full p-1.5 rounded-xl border relative isolation-auto ${isLightMode ? 'bg-zinc-50 border-zinc-200' : 'bg-black/40 border-white/5'}`}>
@@ -588,38 +970,28 @@ const NodeCard = memo(({ node, isLightMode, onDelete, onLogClick, onMetricsClick
             recentLogs.map((log) => {
               const isAutoPing = log.requestData?.action === "system_health_ping" || log.requestData?.action === "real_health_ping";
 
-              let blockClasses = "";
-              if (isAutoPing) {
-                if (log.isUp) {
-                  blockClasses = "bg-cyan-500/40 border border-cyan-500/20 hover:bg-cyan-500 hover:border-cyan-500";
-                } else {
-                  blockClasses = "bg-amber-500/60 border border-amber-500/50 hover:bg-amber-500";
-                }
-              } else {
-                if (log.isUp) {
-                  blockClasses = "bg-emerald-500/60 hover:bg-emerald-500";
-                } else {
-                  blockClasses = "bg-rose-500 hover:bg-rose-400";
-                }
-              }
+              const baseColor = log.isUp
+                ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.3)]"
+                : "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.4)]";
 
-              const statusLabelColor = isAutoPing
-                ? (log.isUp ? 'bg-cyan-500/10 text-cyan-500' : 'bg-amber-500/10 text-amber-500')
-                : (log.isUp ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500');
+              const shapeClass = isAutoPing
+                ? "h-[35%] w-full rounded-[2px] opacity-40 group-hover/log:opacity-100 group-hover/log:h-[50%]"
+                : "h-[85%] w-full rounded-t-[2px] rounded-b-[1px] opacity-100 border-t border-white/40 group-hover/log:h-full";
 
+              const statusLabelColor = log.isUp ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500';
               const statusLabelText = isAutoPing ? (log.isUp ? 'AUTO OK' : 'AUTO ERR') : (log.statusCode || 'ERR');
 
               const tooltipIcon = isAutoPing
-                ? (log.isUp ? <ShieldCheck size={12} className="text-cyan-500" /> : <ShieldAlert size={12} className="text-amber-500" />)
-                : <Activity size={12} className="text-emerald-500" />;
+                ? (log.isUp ? <ShieldCheck size={12} className="text-emerald-500" /> : <ShieldAlert size={12} className="text-rose-500" />)
+                : (log.isUp ? <Activity size={12} className="text-emerald-500" /> : <AlertCircle size={12} className="text-rose-500" />);
 
               return (
                 <div
                   key={log.id}
                   onClick={(e) => { e.stopPropagation(); onLogClick(log, node.name); }}
-                  className="relative group/log flex-1 h-full min-w-[3px] cursor-pointer hover:-translate-y-1 transition-transform duration-200 z-0 hover:z-50"
+                  className="relative group/log flex-1 h-full min-w-[3px] cursor-pointer z-0 hover:z-50 flex items-end"
                 >
-                  <div className={`w-full h-full transition-all duration-300 rounded-sm ${blockClasses}`} />
+                  <div className={`transition-all duration-200 ${shapeClass} ${baseColor}`} />
 
                   <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 hidden group-hover/log:flex flex-col items-center pointer-events-none animate-in fade-in zoom-in-95 duration-150 w-max z-[100]">
                     <div className={`p-3 rounded-xl shadow-2xl min-w-[130px] backdrop-blur-xl border ${isLightMode ? 'bg-white/95 border-zinc-200 text-zinc-900 shadow-zinc-300/50' : 'bg-[#0a0a0c]/95 border-white/10 text-white shadow-black/80'}`}>
@@ -831,9 +1203,12 @@ function LogDetailsPanel({ log, serviceName, isLightMode, onClose }: { log: Log,
   }, [onClose]);
 
   const isAutoPing = log.requestData?.action === "system_health_ping" || log.requestData?.action === "real_health_ping";
-  const autoPingColorClass = log.isUp ? 'text-cyan-500' : 'text-amber-500';
-  const autoPingBgClass = log.isUp ? 'bg-cyan-500/10 border-cyan-500/30' : 'bg-amber-500/10 border-amber-500/30';
-  const autoPingShadowClass = log.isUp ? 'shadow-[0_0_20px_rgba(6,182,212,0.1)]' : 'shadow-[0_0_20px_rgba(245,158,11,0.1)]';
+
+  const autoPingColorClass = log.isUp ? 'text-emerald-500' : 'text-rose-500';
+  const autoPingBgClass = log.isUp ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-rose-500/10 border-rose-500/30';
+  const autoPingShadowClass = log.isUp ? 'shadow-[0_0_20px_rgba(16,185,129,0.1)]' : 'shadow-[0_0_20px_rgba(244,63,94,0.1)]';
+
+  const payloadData = log.responseData?.payload;
 
   return (
     <div className="fixed inset-0 z-[9999] flex justify-end">
@@ -854,77 +1229,90 @@ function LogDetailsPanel({ log, serviceName, isLightMode, onClose }: { log: Log,
 
         <div className="flex-1 overflow-y-auto p-8 space-y-6 custom-scrollbar">
 
-          {isAutoPing && (
-            <div className={`px-5 py-4 border rounded-2xl flex items-center gap-3 ${autoPingBgClass} ${autoPingShadowClass}`}>
-              {log.isUp ? <ShieldCheck size={20} className={autoPingColorClass} /> : <ShieldAlert size={20} className={autoPingColorClass} />}
-              <div>
-                <p className={`text-xs font-black uppercase tracking-widest ${autoPingColorClass}`}>
-                  {log.isUp ? 'Automated Watchdog Ping' : 'Watchdog Ping Timeout'}
-                </p>
-                <p className={`text-[10px] mt-0.5 ${autoPingColorClass} opacity-70`}>
-                  Generated to verify node health after idle period.
-                </p>
-              </div>
-            </div>
-          )}
-
           <div className={`flex items-center justify-between border p-5 rounded-2xl ${isLightMode ? 'bg-zinc-50 border-zinc-200' : 'bg-white/[0.02] border-white/5'}`}>
             <div>
               <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-1.5">Timestamp (UTC)</p>
               <p className={`font-mono text-sm ${isLightMode ? 'text-zinc-700' : 'text-zinc-300'}`}>{new Date(log.checkedAt).toLocaleString('en-US', { timeZone: 'UTC' })}</p>
             </div>
-            <div className={`px-5 py-2.5 rounded-xl font-black font-mono text-sm border ${isAutoPing
-                ? (log.isUp ? 'bg-cyan-500/10 text-cyan-500 border-cyan-500/20' : 'bg-amber-500/10 text-amber-500 border-amber-500/20')
-                : (log.isUp ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' : 'bg-rose-500/10 text-rose-500 border-rose-500/20')
+            
+            <div className={`px-5 py-2.5 rounded-xl font-black font-mono text-sm border ${log.isUp
+                ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20'
+                : 'bg-rose-500/10 text-rose-500 border-rose-500/20'
               }`}>
               CODE: {log.statusCode || 'N/A'}
             </div>
           </div>
 
-          {log.responseData?.latency_ms !== undefined && (
-            <div className={`px-5 py-4 rounded-2xl font-black font-mono text-sm border flex items-center gap-3 ${isLightMode ? 'bg-zinc-50 text-zinc-600 border-zinc-200' : 'bg-white/[0.02] text-zinc-400 border-white/5'}`}>
-              <Activity size={18} /> Roundtrip Latency: {log.responseData.latency_ms}ms
-            </div>
-          )}
-
           {!log.isUp && log.errorMessage && (
-            <div className={`p-6 border rounded-2xl ${isAutoPing ? 'bg-amber-500/10 border-amber-500/20' : 'bg-rose-500/10 border-rose-500/20'}`}>
-              <div className={`flex items-center gap-2 mb-3 ${isAutoPing ? 'text-amber-500' : 'text-rose-500'}`}>
+            <div className={`p-6 border rounded-2xl bg-rose-500/10 border-rose-500/20`}>
+              <div className={`flex items-center gap-2 mb-3 text-rose-500`}>
                 <AlertCircle size={18} />
                 <span className="uppercase font-black text-[11px] tracking-widest">Diagnostic Report</span>
               </div>
-              <p className={`font-mono text-sm leading-relaxed ${isLightMode ? (isAutoPing ? 'text-amber-700' : 'text-rose-700') : (isAutoPing ? 'text-amber-200' : 'text-rose-200')}`}>
+              <p className={`font-mono text-sm leading-relaxed ${isLightMode ? 'text-rose-700' : 'text-rose-200'}`}>
                 {log.errorMessage}
               </p>
             </div>
           )}
 
-          {log.requestData && <JsonView title="Outgoing Payload (Request)" data={log.requestData} isAutoPing={isAutoPing} isUp={log.isUp} isLightMode={isLightMode} />}
-          {log.responseData && <JsonView title="Incoming Buffer (Response)" data={log.responseData} isAutoPing={isAutoPing} isUp={log.isUp} isLightMode={isLightMode} />}
+          {payloadData && typeof payloadData === 'object' && (payloadData.hint || payloadData.next_steps || payloadData.message || payloadData.error) && (
+            <div className={`p-6 border rounded-2xl ${isLightMode ? 'bg-violet-50/50 border-violet-200' : 'bg-violet-500/5 border-violet-500/20'}`}>
+              <div className="flex items-center gap-2 mb-5 text-violet-500">
+                <Activity size={18} />
+                <span className="uppercase font-black text-[11px] tracking-widest">Smart API Analysis</span>
+              </div>
 
-          {!log.requestData && !log.responseData && log.isUp && (
-            <div className={`text-center py-12 font-mono text-xs border border-dashed rounded-2xl ${isLightMode ? 'text-zinc-500 border-zinc-200' : 'text-zinc-500 border-white/10'}`}>
-              No payload data captured for this sequence.
+              <div className="space-y-4">
+                {(payloadData.error || payloadData.message) && (
+                  <div>
+                    <p className={`text-xs font-bold mb-1 uppercase tracking-widest ${isLightMode ? 'text-zinc-500' : 'text-zinc-400'}`}>Server Message</p>
+                    <p className={`text-sm font-mono ${isLightMode ? 'text-zinc-900' : 'text-white'}`}>{payloadData.message || payloadData.error}</p>
+                  </div>
+                )}
+
+                {payloadData.hint && (
+                  <div className={`p-4 rounded-xl border ${isLightMode ? 'bg-cyan-50 border-cyan-200' : 'bg-cyan-500/10 border-cyan-500/30'}`}>
+                    <p className="text-[10px] uppercase tracking-widest font-black text-cyan-600 mb-1">Developer Hint</p>
+                    <p className={`text-sm ${isLightMode ? 'text-cyan-800' : 'text-cyan-100'}`}>{payloadData.hint}</p>
+                  </div>
+                )}
+
+                {payloadData.next_steps && Array.isArray(payloadData.next_steps) && (
+                  <div className={`p-4 rounded-xl border ${isLightMode ? 'bg-emerald-50 border-emerald-200' : 'bg-emerald-500/10 border-emerald-500/30'}`}>
+                    <p className="text-[10px] uppercase tracking-widest font-black text-emerald-600 mb-3">Next Steps</p>
+                    <ul className="space-y-2.5">
+                      {payloadData.next_steps.map((step: string, i: number) => (
+                        <li key={i} className={`flex items-start gap-3 text-sm ${isLightMode ? 'text-emerald-800' : 'text-emerald-100'}`}>
+                          <span className="w-5 h-5 rounded-full bg-emerald-500/20 flex items-center justify-center text-[10px] shrink-0 font-black mt-0.5">{i + 1}</span>
+                          <span className="leading-snug pt-0.5">{step}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
             </div>
           )}
+
+          {log.requestData && <JsonView title="Outgoing Payload" data={log.requestData} isUp={log.isUp} isLightMode={isLightMode} />}
+          {log.responseData && <JsonView title="Raw Server Response" data={log.responseData} isUp={log.isUp} isLightMode={isLightMode} />}
+
         </div>
       </motion.div>
     </div>
   );
 }
 
-function JsonView({ title, data, isAutoPing, isUp, isLightMode }: { title: string, data: any, isAutoPing?: boolean, isUp?: boolean, isLightMode: boolean }) {
+function JsonView({ title, data, isUp, isLightMode }: { title: string, data: any, isUp?: boolean, isLightMode: boolean }) {
   let colorClass = 'text-zinc-500';
   let dotClass = 'bg-zinc-500';
 
-  if (isAutoPing) {
-    if (isUp) {
-      colorClass = 'text-cyan-500';
-      dotClass = 'bg-cyan-500 shadow-[0_0_8px_rgba(6,182,212,0.8)]';
-    } else {
-      colorClass = 'text-amber-500';
-      dotClass = 'bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.8)]';
-    }
+  if (isUp === true) {
+    colorClass = 'text-emerald-500';
+    dotClass = 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]';
+  } else if (isUp === false) {
+    colorClass = 'text-rose-500';
+    dotClass = 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.8)]';
   }
 
   return (

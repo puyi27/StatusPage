@@ -22,15 +22,41 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
+    
+    const headersToSave = body.headers && Object.keys(body.headers).length > 0 
+      ? JSON.stringify(body.headers) 
+      : null;
+
     const newService = await db.insert(services).values({
       name: body.name,
       url: body.url,
-      isUp: true
+      isUp: true,
+      headers: headersToSave
     }).returning();
     
     return NextResponse.json(newService);
   } catch (error) {
     return NextResponse.json({ error: "Failed to create service" }, { status: 500 });
+  }
+}
+
+export async function PUT(request: Request) {
+  try {
+    const body = await request.json();
+    
+    const headersToSave = body.headers && Object.keys(body.headers).length > 0 
+      ? JSON.stringify(body.headers) 
+      : null;
+
+    const updatedService = await db.update(services).set({
+      name: body.name,
+      url: body.url,
+      headers: headersToSave
+    }).where(eq(services.id, body.id)).returning();
+    
+    return NextResponse.json(updatedService);
+  } catch (error) {
+    return NextResponse.json({ error: "Failed to update service" }, { status: 500 });
   }
 }
 
