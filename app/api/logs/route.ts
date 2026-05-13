@@ -12,9 +12,11 @@ export async function POST(request: Request) {
       isUp: body.isUp,
       statusCode: body.statusCode,
       errorMessage: body.errorMessage,
-      requestData: body.requestData,
-      responseData: body.responseData,
+      latencyMs: body.latencyMs || 0,
+      responsePayload: body.responsePayload || body.responseData || null,
+      checkedAt: new Date(),
     });
+
 
     await db.update(services)
       .set({ 

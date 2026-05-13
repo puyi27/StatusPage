@@ -1,37 +1,45 @@
 import { NextResponse } from "next/server";
 import { db } from "../../../db";
 import { services, serviceLogs } from "../../../db/schema";
-import { eq } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 
 export async function GET() {
   try {
     const allServices = await db.select().from(services);
-    const allLogs = await db.select().from(serviceLogs);
-
-    const data = allServices.map(service => ({
-      ...service,
-      logs: allLogs.filter(log => log.serviceId === service.id)
+    
+    // Fetch last 50 logs for each service to show a mini-sparkline
+    const data = await Promise.all(allServices.map(async (service) => {
+      const logs = await db.select()
+        .from(serviceLogs)
+        .where(eq(serviceLogs.serviceId, service.id))
+        .orderBy(desc(serviceLogs.checkedAt))
+        .limit(50);
+        
+      return {
+        ...service,
+        logs: logs.reverse()
+      };
     }));
 
     return NextResponse.json(data);
-  } catch (error) {
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+  } catch (error: any) {
+    console.error("GET /api/services error:", error);
+    return NextResponse.json({ error: error.message || "Internal Server Error" }, { status: 500 });
   }
+
 }
+
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     
-    const headersToSave = body.headers && Object.keys(body.headers).length > 0 
-      ? JSON.stringify(body.headers) 
-      : null;
-
     const newService = await db.insert(services).values({
       name: body.name,
       url: body.url,
       isUp: true,
-      headers: headersToSave
+      headers: body.headers || {},
+      validationRules: body.validationRules || [],
     }).returning();
     
     return NextResponse.json(newService);
@@ -44,14 +52,11 @@ export async function PUT(request: Request) {
   try {
     const body = await request.json();
     
-    const headersToSave = body.headers && Object.keys(body.headers).length > 0 
-      ? JSON.stringify(body.headers) 
-      : null;
-
     const updatedService = await db.update(services).set({
       name: body.name,
       url: body.url,
-      headers: headersToSave
+      headers: body.headers || {},
+      validationRules: body.validationRules || [],
     }).where(eq(services.id, body.id)).returning();
     
     return NextResponse.json(updatedService);
@@ -59,6 +64,7 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "Failed to update service" }, { status: 500 });
   }
 }
+
 
 export async function DELETE(request: Request) {
   try {
