@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+mi-status-page/node_modules/
+mi-status-page/.next/
+mi-status-page/.env*

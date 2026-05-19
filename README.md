@@ -1,36 +1,86 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 🌌 PulseHub Telemetry — Global Status Page
 
-## Getting Started
+PulseHub es una plataforma premium de monitoreo y telemetría en tiempo real diseñada para supervisar el estado, la disponibilidad y el rendimiento (latencia) de servicios y APIs distribuidas. Cuenta con una interfaz moderna con micro-animaciones fluidas, modos oscuro/claro integrados y sincronización automática.
 
-First, run the development server:
+---
+
+## ✨ Características Principales
+
+* 📡 **Monitoreo en Tiempo Real**: Sincronización automática de estado y latencia de todos los nodos cada 30 segundos con opción de recarga manual instántanea.
+* 📊 **Métricas Globales de Sistema**: Panel visual inteligente con indicadores de porcentaje de confiabilidad del sistema, nodos operativos actuales y latencia promedio total.
+* 🎨 **Interfaz Ultra Premium**: Diseño moderno con efectos de glassmorphism, gradientes vibrantes y transiciones fluidas optimizadas tanto en modo oscuro como en modo claro.
+* 🛠️ **CRUD de Nodos de Telemetría**: Interfaz interactiva completa para agregar nuevos monitores, editar parámetros existentes, descargar registros detallados y eliminar (purgar) nodos del sistema.
+* 💾 **Persistencia Robusta**: Integración completa con PostgreSQL (Neon DB) gestionado a través de **Drizzle ORM** para una arquitectura de base de datos eficiente y veloz.
+* 📑 **Exportación de Datos**: Descarga los datos históricos y registros de telemetría de tus nodos directamente a formato JSON.
+
+---
+
+## 🛠️ Stack Tecnológico
+
+* **Framework**: [Next.js 16 (App Router)](https://nextjs.org/)
+* **Lenguaje**: [TypeScript](https://www.typescriptlang.org/)
+* **Estilos**: [TailwindCSS v4](https://tailwindcss.com/) & [Framer Motion](https://www.framer.com/motion/) (para animaciones fluidas)
+* **Iconos y Notificaciones**: [Lucide React](https://lucide.dev/) & [React Hot Toast](https://react-hot-toast.com/)
+* **Base de Datos**: [PostgreSQL (Neon DB)](https://neon.tech/)
+* **ORM**: [Drizzle ORM](https://orm.drizzle.team/) & [Drizzle Kit](https://orm.drizzle.team/kit-docs/overview)
+
+---
+
+## 🚀 Comenzando
+
+### Requisitos Previos
+
+Asegúrate de tener instalado [Node.js](https://nodejs.org/) (versión 18 o superior) y una instancia activa de PostgreSQL (como Neon).
+
+### 1. Clonar el repositorio y entrar al proyecto
+
+```bash
+cd mi-status-page
+```
+
+### 2. Instalar dependencias
+
+```bash
+npm install
+```
+
+### 3. Configurar Variables de Entorno (`.env`)
+
+Crea un archivo `.env` en la raíz de la carpeta `mi-status-page` con tus credenciales:
+
+```env
+DATABASE_URL="tu-url-de-conexion-a-postgres-de-neon"
+SEARCH_API="tu-clave-api-de-busqueda"
+```
+
+### 4. Ejecutar Migraciones de Base de Datos
+
+Sincroniza el esquema de tu base de datos con Drizzle ORM:
+
+```bash
+# Generar migraciones
+npx drizzle-kit generate
+
+# Empujar cambios a la base de datos
+npx drizzle-kit push
+```
+
+### 5. Iniciar Servidor de Desarrollo
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Abre [http://localhost:3000](http://localhost:3000) en tu navegador para interactuar con tu panel de telemetría.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 🌎 Despliegue
 
-## Learn More
+La forma más rápida y recomendada de desplegar tu panel de telemetría es usar **Vercel**:
 
-To learn more about Next.js, take a look at the following resources:
+1. Sube tu código a GitHub.
+2. Importa el proyecto `StatusPage` en Vercel, seleccionando `mi-status-page` como directorio raíz.
+3. Configura tus variables de entorno (`DATABASE_URL` y `SEARCH_API`) en los ajustes de Vercel.
+4. ¡Listo! Vercel desplegará y actualizará tu producción con cada `git push`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
