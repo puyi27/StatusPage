@@ -21,8 +21,8 @@ export const ServiceCard = memo(function ServiceCard({ service, isLightMode, onR
   const [isPinging, setIsPinging] = useState(false);
   const lastLog = service.logs?.length ? service.logs[service.logs.length - 1] : null;
   const validLogs = (service.logs || []).filter((log: any) => typeof log.latencyMs === 'number');
-  const avgLatency = validLogs.length 
-    ? Math.round(validLogs.reduce((acc: number, log: any) => acc + log.latencyMs, 0) / validLogs.length) 
+  const avgLatency = validLogs.length
+    ? Math.round(validLogs.reduce((acc: number, log: any) => acc + log.latencyMs, 0) / validLogs.length)
     : 0;
 
   const handleForcePing = async () => {
@@ -31,7 +31,7 @@ export const ServiceCard = memo(function ServiceCard({ service, isLightMode, onR
     try {
       const res = await fetch(`/api/services/${service.id}/ping`, { method: 'POST' });
       const result = await res.json();
-      
+
       if (result.isUp) {
         toast.success(`${service.name} is UP (${result.latencyMs}ms)`, { id: toastId });
       } else {
@@ -49,24 +49,21 @@ export const ServiceCard = memo(function ServiceCard({ service, isLightMode, onR
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      className={`group relative overflow-hidden rounded-3xl border transition-all duration-500 ${
-        isLightMode 
-          ? 'bg-white border-zinc-200 shadow-xl shadow-zinc-200/50' 
+      className={`group relative overflow-hidden rounded-3xl border transition-all duration-500 ${isLightMode
+          ? 'bg-white border-zinc-200 shadow-xl shadow-zinc-200/50'
           : 'bg-zinc-900/40 border-white/5 shadow-2xl shadow-black/50 backdrop-blur-xl'
-      }`}
+        }`}
     >
-      <div className={`absolute -right-20 -top-20 h-64 w-64 rounded-full blur-[80px] transition-opacity duration-1000 ${
-        service.isUp ? 'bg-emerald-500/10' : 'bg-rose-500/10'
-      }`} />
+      <div className={`absolute -right-20 -top-20 h-64 w-64 rounded-full blur-[80px] transition-opacity duration-1000 ${service.isUp ? 'bg-emerald-500/10' : 'bg-rose-500/10'
+        }`} />
 
       <div className="relative p-6">
         <div className="mb-6 flex items-start justify-between">
           <div className="flex items-center gap-4">
-            <div className={`flex h-12 w-12 items-center justify-center rounded-2xl border transition-all duration-500 ${
-              service.isUp 
-                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500' 
+            <div className={`flex h-12 w-12 items-center justify-center rounded-2xl border transition-all duration-500 ${service.isUp
+                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500'
                 : 'bg-rose-500/10 border-rose-500/20 text-rose-500'
-            }`}>
+              }`}>
               <Globe size={24} />
             </div>
             <div>
@@ -86,27 +83,24 @@ export const ServiceCard = memo(function ServiceCard({ service, isLightMode, onR
           <div className="flex items-center gap-2">
             <button
               onClick={() => onExport?.(service)}
-              className={`p-2 rounded-xl transition-all active:scale-95 ${
-                isLightMode ? 'hover:bg-zinc-100 text-zinc-500' : 'hover:bg-white/5 text-zinc-500 hover:text-white'
-              }`}
+              className={`p-2 rounded-xl transition-all active:scale-95 ${isLightMode ? 'hover:bg-zinc-100 text-zinc-500' : 'hover:bg-white/5 text-zinc-500 hover:text-white'
+                }`}
               title="Export Telemetry Data"
             >
               <Download size={16} />
             </button>
             <button
               onClick={() => onEdit(service)}
-              className={`p-2 rounded-xl transition-all active:scale-95 ${
-                isLightMode ? 'hover:bg-zinc-100 text-zinc-500' : 'hover:bg-white/5 text-zinc-500 hover:text-white'
-              }`}
+              className={`p-2 rounded-xl transition-all active:scale-95 ${isLightMode ? 'hover:bg-zinc-100 text-zinc-500' : 'hover:bg-white/5 text-zinc-500 hover:text-white'
+                }`}
               title="Edit Configuration"
             >
               <Pencil size={16} />
             </button>
             <button
               onClick={() => onDelete(service)}
-              className={`p-2 rounded-xl transition-all active:scale-95 ${
-                isLightMode ? 'hover:bg-rose-50 text-rose-500' : 'hover:bg-rose-500/10 text-rose-500'
-              }`}
+              className={`p-2 rounded-xl transition-all active:scale-95 ${isLightMode ? 'hover:bg-rose-50 text-rose-500' : 'hover:bg-rose-500/10 text-rose-500'
+                }`}
               title="Purge Service"
             >
               <Trash2 size={16} />
@@ -115,11 +109,10 @@ export const ServiceCard = memo(function ServiceCard({ service, isLightMode, onR
             <button
               onClick={handleForcePing}
               disabled={isPinging}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold uppercase tracking-wider transition-all active:scale-95 ${
-                isLightMode 
-                  ? 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200' 
+              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold uppercase tracking-wider transition-all active:scale-95 ${isLightMode
+                  ? 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
                   : 'bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-white border border-white/5'
-              } ${isPinging ? 'animate-pulse' : ''}`}
+                } ${isPinging ? 'animate-pulse' : ''}`}
             >
               <Zap size={14} className={isPinging ? 'fill-current' : ''} />
               Ping
@@ -175,9 +168,8 @@ export const ServiceCard = memo(function ServiceCard({ service, isLightMode, onR
                 key={i}
                 onClick={() => onViewLog(log, service.name)}
                 title={`[${log.isUp ? 'UP' : 'DOWN'}] ${new Date(log.checkedAt).toLocaleTimeString()} - ${log.latencyMs}ms`}
-                className={`h-4 flex-1 min-w-[3px] rounded-sm border border-black/10 cursor-pointer transition-all hover:scale-y-150 hover:z-10 ${
-                  log.isUp ? 'bg-emerald-500/60 hover:bg-emerald-500' : 'bg-rose-500/60 hover:bg-rose-500'
-                }`}
+                className={`h-4 flex-1 min-w-[3px] rounded-sm border border-black/10 cursor-pointer transition-all hover:scale-y-150 hover:z-10 ${log.isUp ? 'bg-emerald-500/60 hover:bg-emerald-500' : 'bg-rose-500/60 hover:bg-rose-500'
+                  }`}
               />
             ))}
             {Array.from({ length: Math.max(0, 50 - (service.logs?.length || 0)) }).map((_, i) => (

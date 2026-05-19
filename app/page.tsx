@@ -24,7 +24,7 @@ import { EditServiceModal } from '@/components/EditServiceModal';
 import { ExportServiceModal } from '@/components/ExportServiceModal';
 import { DeleteConfirmModal } from '@/components/DeleteConfirmModal';
 import { LogDetailModal } from '@/components/LogDetailModal';
-import { FaeLogo } from '@/components/FaeLogo';
+import { TelemetryLogo } from '@/components/TelemetryLogo';
 
 export default function Dashboard() {
   const [services, setServices] = useState<any[]>([]);
@@ -149,7 +149,7 @@ export default function Dashboard() {
         {/* Header */}
         <header className="flex flex-col md:flex-row items-center justify-between gap-6 mb-12">
           <div className="flex flex-col gap-1">
-            <FaeLogo className={`h-12 w-auto transition-colors duration-500 ${isLightMode ? 'text-zinc-900' : 'text-white'}`} />
+            <TelemetryLogo className="h-12 w-auto" isLightMode={isLightMode} />
             <p className="text-[9px] font-black tracking-[0.4em] text-zinc-500 uppercase ml-1">Global Telemetry Hub</p>
           </div>
 
@@ -296,7 +296,7 @@ export default function Dashboard() {
         </main>
 
         <footer className="mt-20 flex items-center justify-between border-t border-white/5 pt-8">
-          <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-[0.4em]">© 2026 FAE TECHNOLOGY GLOBAL</p>
+          <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-[0.4em]">© 2026 PULSEHUB TELEMETRY GLOBAL</p>
           <div className="flex items-center gap-6">
             <div className="flex items-center gap-2">
               <div className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
