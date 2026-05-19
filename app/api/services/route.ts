@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { services, serviceLogs } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, asc } from "drizzle-orm";
 import { validateServiceInput } from "@/lib/validation";
 
 /**
@@ -14,7 +14,7 @@ import { validateServiceInput } from "@/lib/validation";
  */
 export async function GET() {
   try {
-    const allServices = await db.select().from(services);
+    const allServices = await db.select().from(services).orderBy(asc(services.id));
     
     // Fetch last 50 logs for each service to populate historical sparklines
     const data = await Promise.all(
